@@ -7,6 +7,7 @@
 - [ ] Decide whether/how to map Patient fields into `ImagingStudy` response
 - [ ] Determine whether 503 is the right/best/okay response code for "try again later"
 - [ ] Review WADO specs to determine whether there's a better approach to bulk data
+- [ ] Determine how to generate `ImagingStudy.id` FHIR IDs in a stable/persistent way, e.g. some based on accession number. Goal: let the Edge Server deterministically generate these based on what it know from reports. If possible :-)
 
 ## Pre-conditions
  * User has signed up with an app
@@ -102,6 +103,7 @@
 
   {
     "resourceType": "ImagingStudy",
+    "id": "" // Determine how to generate this in a stable way
     "patient": "Patient/123",
     "identifier": [{
       "system": "something that mean MRN",
@@ -163,3 +165,40 @@
  Content-type: multipart/related; type=application/dicom
  [[DICOM DATA BINARY PAYLOAD]]
 
+
+
+## App tries to get imaging reports
+
+* Queries FHIR Broker
+`https://imaging-api.mt-sinai.org/DocumentReference?patient=123`
+
+* FHIR Broker does the usual validation with Token Introspection Server
+
+* FHIR Broker issues a query to the Edge Server
+
+* Edge Server looks up reports in its internal database are turns a FHIR Bundle of `DiagnosticReport` resources:
+
+```
+{
+  "resourceType": "DiagnosticReport",
+  "subject": "Patient/123",
+  "identifier":,
+  "code": {
+    // Pick a good loinc code for Imaging Report
+  },
+  "author",
+  "description",
+  "imagingStudy": ["ImagingStudy/abc"] // TODO figure out how to generate this deterministically
+                                       // Possibilities are: 
+                                       // 1. Have Edge Server issue QIDO Query --> C-FIND (preferred)
+                                       // 2. Omit this link entirely (if we run out of time)
+  "codedDiagnosis",
+  "conclusion",
+  "presentedform": [{
+    "contentType": PDF or RTF or HTML or ...,
+    "data": b64-encoded binary data
+  }]
+}
+```
+
+* FHIR Broker passes this response through to the app
