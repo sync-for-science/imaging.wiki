@@ -1,5 +1,13 @@
 # Pass through the system
 
+## TODOs
+
+[ ] Review syntax for clients to request a Transfer Syntax
+[ ] Decide whether we need to support transcoding of Transfer Syntax
+[ ] Decide whether/how to map Patient fields into `ImagingStudy` response
+[ ] Determine whether 503 is the right/best/okay response code for "try again later"
+[ ] Review WADO specs to determine whether there's a better approach to bulk data
+
 ## Pre-conditions
  * User has signed up with an app
  * User has completed informed consent
