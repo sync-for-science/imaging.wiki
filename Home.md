@@ -26,10 +26,10 @@
  * We expect for out deploymnet that the OAuth URLs returned by these two services will be the same
 
    e.g. user picks Mt Sinai -->
-   FHIR Base URL for Clinical: https://clinical-api.mt-sinai.org
-   FHIR Base URL for Imaging: https://imaging-api.mt-sinai.org
-   Authorize URL "https://portal.mt-sinai.org/authorize"
-   Token URL "https://portal.mt-sinai.org/token"
+   * FHIR Base URL for Clinical: `https://clinical-api.mt-sinai.org`
+   * FHIR Base URL for Imaging: `https://imaging-api.mt-sinai.org`
+   * Authorize URL `https://portal.mt-sinai.org/authorize`
+   * Token URL `https://portal.mt-sinai.org/token`
 
  * App redirects user to https://portal.mt-sinai.org/authorize
 
@@ -42,13 +42,14 @@
 ## Back in app..
 
  * App calls https://portal.mt-sinai.org/token (passing code and a client secret) -->
+```
    {
      "expires_in": 3600,
      "access_token": "access-token-value-unguessable",
      "refresh_token": "refresh-token-value-unguessable-and-long-lasting",
      "patient": "123" # FHIR Patient ID ==> https://api.mt-sinai.org/Patient/123
    }
-
+```
   * Now app has an access token that it can use for clinical + imaging APIs
 
 ## App tries to get imaging studies
@@ -57,14 +58,16 @@
    Authorization: Bearer access-token-value-unguessable
 
  * FHIR Broker calls Token Introspection API
+```
    POST https://introspection.internal.mt-sinai.org/introspect
    token=access-token-value-unguessable
    patient=123
+```
 
  * Introspection API needs to make a call.
   GET https://clinical-api.mt-sinai.org/Patient/123
   Authorization: Bearer access-token-value-unguessable
-
+```
   {
     "resourceType": "Patient",
     "id": "123",
@@ -74,10 +77,10 @@
     }],
     "name": []
   }
-
+```
 
  * Token introspection server returns to the FHIR Broker
-
+```
   {
       "active": true,
       "client_id":  // we have no way to learn this :(  "l238j323ds-23ij4",
@@ -92,14 +95,15 @@
       "patient_mrn": "mrn-for-patient-123",
       "other_extension_field": // if needed...
    }
+```
 
  * FHIR Broker Proceeds with request, since the token was good...
 
  * FHIR Broker issues QIDO-RS Query
-   https://rs-broker.internal.mt-sinai.org/qido-rs/studies?PatientID=mrn-for-patient-123
+   `https://rs-broker.internal.mt-sinai.org/qido-rs/studies?PatientID=mrn-for-patient-123`
 
   Gets results synchronously and translates to a FHIR Bundle, filtering by starttime if client asked for _lastUpdated:
-
+```
   {
     "resourceType": "ImagingStudy",
     "id": "" // Determine how to generate this in a stable way
@@ -119,21 +123,21 @@
     "uid": "example-study-uid" <Study Instance UID>
     TODO: map patient fields if needed
   }
-
+```
 
  * App now knows a list of ImagingStudies! Let's get data with a set of requests like:
-
+```
    GET https://imaging-api.mt-sinai.org/$wado-rs/Patient/123/studies/example-study-uid
    Accept: multipart/related; type=application/dicom
    Authorize: Bearer access-token-value-unguessable
-
+```
  * FHIR Broker calls Token Introspection API, gets back a response where active=true and patient_fhir_id=123
    FHIR Broker ensures that Study UID `example-study-uid` belongs to patient 123 via
    https://rs-broker.internal.mt-sinai.org/qido-rs/studies?PatientID=mrn-for-patient-123&StudyInstanceUID=example-study-uid
    if no match --> return Unauthorized
 
  * FHIR Broker calls Wado RS server with
-   https://rs-broker.internal.mt-sinai.org/wado-rs/studies?PatientID=mrn-for-patient-123&StudyInstanceUID=example-study-uid
+   `https://rs-broker.internal.mt-sinai.org/wado-rs/studies?PatientID=mrn-for-patient-123&StudyInstanceUID=example-study-uid`
 
  * RS Broker triggers a C-MOVE "to rs broker"
    Respond with 503 // TODO investigate whether 503 is the best code
@@ -146,24 +150,26 @@
  * C-MOVE happens in the background
 
  * App queries again
-
+```
     GET https://imaging-api.mt-sinai.org/$wado-rs/Patient/123/studies/example-study-uid
     Accept: multipart/related; type=application/dicom
     Authorize: Bearer access-token-value-unguessable
-
+```
  * FHIR Broker validates as before, and passes through to RS Broker, as before.
 
  * RS Broker returns
- 200
+ ```
+200
  Content-type: multipart/related; type=application/dicom
  [[DICOM DATA BINARY PAYLOAD]]
-
+```
 
  * FHIR Broker passes the response through to the app
- 200
+ ```
+200
  Content-type: multipart/related; type=application/dicom
  [[DICOM DATA BINARY PAYLOAD]]
-
+```
 
 
 ## App tries to get imaging reports
