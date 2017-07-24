@@ -7,7 +7,6 @@
 - [ ] Decide whether/how to map Patient fields into `ImagingStudy` response
 - [ ] Determine whether 503 is the right/best/okay response code for "try again later"
 - [ ] Review WADO specs to determine whether there's a better approach to bulk data
-- [ ] Determine how to generate `ImagingStudy.id` FHIR IDs in a stable/persistent way, e.g. some based on accession number. Goal: let the Edge Server deterministically generate these based on what it know from reports. If possible :-)
 
 ## Pre-conditions
  * User has signed up with an app
