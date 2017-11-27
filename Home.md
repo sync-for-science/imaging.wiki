@@ -119,7 +119,7 @@
     "referer" : "Practitioner/abc" // Q. maybe ignore or use "contained"
     "endpoint": "Endpoint/abc" // Q. maybe use "contained"
                                // connectionType = dicom-wado-rsi
-                               // address = https://imaging-api.mt-sinai.org/$wado-rs/Patient/123
+                               // address = https://imaging-api.mt-sinai.org/Patient/123/$wado-rs
     "uid": "example-study-uid" <Study Instance UID>
     TODO: map patient fields if needed
   }
@@ -127,7 +127,7 @@
 
  * App now knows a list of ImagingStudies! Let's get data with a set of requests like:
 ```
-   GET https://imaging-api.mt-sinai.org/$wado-rs/Patient/123/studies/example-study-uid
+   GET https://imaging-api.mt-sinai.org/Patient/123/$wado-rs/studies/example-study-uid
    Accept: multipart/related; type=application/dicom
    Authorize: Bearer access-token-value-unguessable
 ```
@@ -151,7 +151,7 @@
 
  * App queries again
 ```
-    GET https://imaging-api.mt-sinai.org/$wado-rs/Patient/123/studies/example-study-uid
+    GET https://imaging-api.mt-sinai.org/Patient/123/$wado-rs/studies/example-study-uid
     Accept: multipart/related; type=application/dicom
     Authorize: Bearer access-token-value-unguessable
 ```
