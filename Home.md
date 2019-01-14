@@ -83,17 +83,15 @@
 ```
   {
       "active": true,
-      "client_id":  // we have no way to learn this :(  "l238j323ds-23ij4",
-      "username": // we have no way to learn this :("jdoe",
-      "scope": "Patient/*.read", # hard coded
-      "sub": // we have no way to learn this :( "Z5O3upPC88QrAjx00dis",
-      "aud":  // we have no way to learn this :( "https://protected.example.net/resource",
-      "iss": // fixed value meaning "the epic server",
-      "exp": // we have no way to learn this :( 1419356238,
-      "iat": // we have no way to learn this :( 1419350238,
-      "patient_fhir_id": "123",
-      "patient_mrn": "mrn-for-patient-123",
-      "other_extension_field": // if needed...
+      "client_id": 
+      "username": 
+      "scope": "Patient/*.read", //(for example)
+      "sub": 
+      "aud": 
+      "iss": // fixed value meaning, e.g., "the fhir server at https://example.com",
+      "exp": // 
+      "iat": // 
+      "patient": {} // FHIR resource including Patient.id and Patient.identifier
    }
 ```
 
