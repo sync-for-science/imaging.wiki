@@ -1,207 +1,108 @@
-# Pass through the system
+#Basic APIs for Imaging Access
 
-## TODOs
 
-- [ ] Review syntax for clients to request a Transfer Syntax
-- [ ] Decide whether we need to support transcoding of Transfer Syntax
-- [ ] Decide whether/how to map Patient fields into `ImagingStudy` response
-- [ ] Determine whether 503 is the right/best/okay response code for "try again later"
-- [ ] Review WADO specs to determine whether there's a better approach to bulk data
+## Workflow
 
-## Pre-conditions
- * User has signed up with an app
- * User has completed informed consent
- * User wants to shared clinical + imaging data with App
+* App authorized via SMART on FHIR
+* Optional: App queries EHR clinical FHIR server for data
+* App queries EHR imaging FHIR server for `ImagingStudy` resource
+* App following links from ImagingStudy to fetch DICOM data
 
-## User identifies Site to share data from
+## Assumptions and Pre-conditions
 
- * App has a database of provider Sites --> (FHIR Base URL for Clinical, FHIR Base URL for Imaging)
+* EHR supports SMART on FHIR authorization
+* EHR supports SMART on FHIR token introspection
+* App knows the EHR's imaging endpoint either through:
+  * out-of-band config, or
+  * EHR's `.well-known/smart-configuration` includes an `imaging` FHIR base URL
+* EHR authorization screen includes support for `patient/*.read` (or `patient/ImagingStudy.read`)
+* User agrees to share imaging data with App, during the SMART App "Standalone Launch" flow
 
- * `GET $clincalBaseUrl/metadata` --> FHIR Conformance statement
-    SMART OAuth extensions identifying OAuth `authorize` endpoint, and OAuth `token` endpoint.
+## API Calls
 
- * `GET $imagingBaseUrl/metadata` --> FHIR Conformance statement
-    SMART OAuth extensions identifying OAuth `authorize` endpoint, and OAuth `token` endpoint.
+### App obtains an access token 
 
- * We expect for out deploymnet that the OAuth URLs returned by these two services will be the same
+App redirects to `/authorize` and receives an authorization code. Then App calls `POST /token` to obtain:
 
-   e.g. user picks Mt Sinai -->
-   * FHIR Base URL for Clinical: `https://clinical-api.mt-sinai.org`
-   * FHIR Base URL for Imaging: `https://imaging-api.mt-sinai.org`
-   * Authorize URL `https://portal.mt-sinai.org/authorize`
-   * Token URL `https://portal.mt-sinai.org/token`
-
- * App redirects user to https://portal.mt-sinai.org/authorize
-
-## In the portal...
-
- * user signs into portal
- * user approves access (or not)
- * portal redirects user back to https://app/redirect?code=abc123
-
-## Back in app..
-
- * App calls https://portal.mt-sinai.org/token (passing code and a client secret) -->
 ```
    {
      "expires_in": 3600,
      "access_token": "access-token-value-unguessable",
      "refresh_token": "refresh-token-value-unguessable-and-long-lasting",
-     "patient": "123" # FHIR Patient ID ==> https://api.mt-sinai.org/Patient/123
+     "patient": "123" # FHIR Patient ID ==> https://ehr.example.org/Patient/123
    }
 ```
-  * Now app has an access token that it can use for clinical + imaging APIs
 
-## App tries to get imaging studies
+Now app has an access token that it can use for clinical + imaging APIs
 
- * GET https://imaging-api.mt-sinai.org/ImagingStudy?patient=123[&_lastUpdated=gt2016-04-17T04:00:00.000]
-   Authorization: Bearer access-token-value-unguessable
+### App requests imaging studies for patient
 
- * FHIR Broker calls Token Introspection API
+    GET https://imaging-api.example.org/ImagingStudy?patient=123[&_lastUpdated=gt2021-04-17T04:00:00]
+    Authorization: Bearer access-token-value-unguessable
+
+The Imaging FHIR server makes an access control decision informed by the EHR's Token Introspection API:
+
 ```
-   POST https://introspection.internal.mt-sinai.org/introspect
+   POST https://introspection.internal.example.org/introspect
    token=access-token-value-unguessable
-   patient=123
 ```
 
- * Introspection API needs to make a call.
-  GET https://clinical-api.mt-sinai.org/Patient/123
-  Authorization: Bearer access-token-value-unguessable
-```
-  {
-    "resourceType": "Patient",
-    "id": "123",
-    "identifier": [{
-      "system": "something that mean MRN",
-      "value": "mrn-for-patient-123"
-    }],
-    "name": []
-  }
-```
+The Imaging FHIR server makes sure that 
+* the Patient ID from `ImagingStudy/:pid` matches the patient ID value returned in the introspection response
+* the access token is `active`
+* the access token includes `patient/ImagingStudy.read` or `patient/*.read` scopes
 
- * Token introspection server returns to the FHIR Broker
-```
-  {
-      "active": true,
-      "client_id": 
-      "username": 
-      "scope": "Patient/*.read", //(for example)
-      "sub": 
-      "aud": 
-      "iss": // fixed value meaning, e.g., "the fhir server at https://example.com",
-      "exp": // 
-      "iat": // 
-      "patient": {} // FHIR resource including Patient.id and Patient.identifier
-   }
-```
+The Imaging FHIR server MAY looks up additional information about this Patient ID as needed from the EHR (e.g., leveraging Backend Services API access to `GET https://clinical-api.example.org/Patient/123`.) This returns a list of patient Identifiers that the Imaging FHIR server may need to cross-map with its own data.
 
- * FHIR Broker Proceeds with request, since the token was good...
+### Imaging FHIR server responds with data or a "wait up!" status
 
- * FHIR Broker issues QIDO-RS Query
-   `https://rs-broker.internal.mt-sinai.org/qido-rs/studies?PatientID=mrn-for-patient-123`
+If the Imaging FHIR server needs to fetch data from sources that will take some time (e.g., issuing a DICOM C-FIND query under the hood), it MAY respond with a `503` status and a `Retry-After` header indicating how many seconds the app should wait before re-trying its query.
 
-  Gets results synchronously and translates to a FHIR Bundle, filtering by starttime if client asked for _lastUpdated:
+If the Imaging FHIR server has data available (e.g., having called DICOM C-FIND or issued a QIDO-RS query under the hood), it responds with a FHIR Bundle of ImagingStudy resources, filtering by `Meta.lastUpdated` or `ImagingStudy.started` if client has supplied one of these search parameters. Each resource in the Bundle should populate the following fields at least:
+
 ```
   {
     "resourceType": "ImagingStudy",
-    "id": "" // Determine how to generate this in a stable way
+    "id": "",
+    "identifier":{
+        "system":"urn:dicom:uid",
+	"value":"<Example Study UID>"
+    },
+    "status": "available",
     "patient": "Patient/123",
-    "identifier": [{
-      "system": "something that mean MRN",
-      "value": "mrn-for-patient-123"
-    }],
     "started": <StudyDate + StudyTime + Timezone Offset>,
-    "accession": <Accession Number>,
-    "availability": <Instance Availability>,
-    "modalityList": <Modalities in Study>,
-    "referer" : "Practitioner/abc" // Q. maybe ignore or use "contained"
-    "endpoint": "Endpoint/abc" // Q. maybe use "contained"
-                               // connectionType = dicom-wado-rsi
-                               // address = https://imaging-api.mt-sinai.org/Patient/123/$wado-rs
-    "uid": "example-study-uid" <Study Instance UID>
-    TODO: map patient fields if needed
+    "modality": [<Modalities in Study>],
+    "endpoint": {"reference": "#e"} // May be "contained" or external
+                 // connectionType = dicom-wado-rs
+                 // This URL should follow a convention of:
+                 // [Imaging FHIR Server Base URL]/Patient/123/$wado-rs
   }
 ```
 
- * App now knows a list of ImagingStudies! Let's get data with a set of requests like:
+### App requests instance data from wado-rsi
+
+The app can construct a series of requests from the $wado-rs URL by appending `/studies/<Example Study UID>`:
+
 ```
-   GET https://imaging-api.mt-sinai.org/Patient/123/$wado-rs/studies/example-study-uid
+   GET https://imaging-api.example.org/Patient/123/$wado-rs/studies/example-study-uid
    Accept: multipart/related; type=application/dicom
    Authorize: Bearer access-token-value-unguessable
 ```
- * FHIR Broker calls Token Introspection API, gets back a response where active=true and patient_fhir_id=123
-   FHIR Broker ensures that Study UID `example-study-uid` belongs to patient 123 via
-   https://rs-broker.internal.mt-sinai.org/qido-rs/studies?PatientID=mrn-for-patient-123&StudyInstanceUID=example-study-uid
-   if no match --> return Unauthorized
 
- * FHIR Broker calls Wado RS server with
-   `https://rs-broker.internal.mt-sinai.org/wado-rs/studies?PatientID=mrn-for-patient-123&StudyInstanceUID=example-study-uid`
+### WADO endpoint responds with instance data
 
- * RS Broker triggers a C-MOVE "to rs broker"
-   Respond with 503 // TODO investigate whether 503 is the best code
-   Retry-After: 300
+As above, the server validates the access token via the Token Introspection API, ensuring that the token
 
- * FHIR Broker passes the response through to the app
-   503
-   Retry-After: 300
+* is active
+* matches the patient ID for the requested study
+* includes scopes for `patient/ImagingStudy.read` or `patient/*.read` access
 
- * C-MOVE happens in the background
+As above, if the server needs to fetch data from sources that will take some time (e.g., issuing a DICOM C-MOVE query under the hood), it MAY respond with a `503` status and a `Retry-After` header indicating how many seconds the app should wait before re-trying its query.
 
- * App queries again
-```
-    GET https://imaging-api.mt-sinai.org/Patient/123/$wado-rs/studies/example-study-uid
-    Accept: multipart/related; type=application/dicom
-    Authorize: Bearer access-token-value-unguessable
-```
- * FHIR Broker validates as before, and passes through to RS Broker, as before.
+If response data are available directly, the server returns
 
- * RS Broker returns
  ```
 200
  Content-type: multipart/related; type=application/dicom
  [[DICOM DATA BINARY PAYLOAD]]
 ```
-
- * FHIR Broker passes the response through to the app
- ```
-200
- Content-type: multipart/related; type=application/dicom
- [[DICOM DATA BINARY PAYLOAD]]
-```
-
-
-## App tries to get imaging reports
-
-* Queries FHIR Broker
-`https://imaging-api.mt-sinai.org/DocumentReference?patient=123`
-
-* FHIR Broker does the usual validation with Token Introspection Server
-
-* FHIR Broker issues a query to the Edge Server
-
-* Edge Server looks up reports in its internal database are turns a FHIR Bundle of `DiagnosticReport` resources:
-
-```
-{
-  "resourceType": "DiagnosticReport",
-  "subject": "Patient/123",
-  "identifier":,
-  "code": {
-    // Pick a good loinc code for Imaging Report
-  },
-  "author",
-  "description",
-  "imagingStudy": ["ImagingStudy/abc"] // TODO figure out how to generate this deterministically
-                                       // Possibilities are: 
-                                       // 1. Have Edge Server issue QIDO Query --> C-FIND (preferred)
-                                       // 2. Omit this link entirely (if we run out of time)
-  "codedDiagnosis",
-  "conclusion",
-  "presentedform": [{
-    "contentType": PDF or RTF or HTML or ...,
-    "data": b64-encoded binary data
-  }]
-}
-```
-
-* FHIR Broker passes this response through to the app
